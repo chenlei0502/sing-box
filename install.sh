@@ -468,10 +468,16 @@ exit_and_del_tmpdir() {
 # main
 main() {
 
-    # check old version（续装/自更新重跑时跳过这个拦截）
-    [[ -z ${SB_RESUME:-} ]] && [[ -f $is_sh_bin && -d $is_core_dir/bin && -d $is_sh_dir && -d $is_conf_dir ]] && {
-        err "检测到脚本已安装, 如需重装请使用${green} ${is_core} reinstall ${none}命令."
-    }
+    # ------------------------------------------------------------------
+    # check old version
+    #   已经装过了 -> 一键安装命令本身就是「安装 + 升级」入口，
+    #   这里不再硬拦，直接按升级流程重跑一遍（会拉最新 payload 覆盖）。
+    #   只有在 SB_RESUME 已置位（内部重跑）时才彻底跳过本段。
+    # ------------------------------------------------------------------
+    if [[ -z ${SB_RESUME:-} ]] && [[ -f $is_sh_bin && -d $is_core_dir/bin && -d $is_sh_dir && -d $is_conf_dir ]]; then
+        msg warn "检测到脚本已安装, 自动升级到最新版（如需完全重装请用 ${green}${is_core} reinstall${none}）"
+        SB_RESUME=1
+    fi
 
     # check parameters
     [[ $# -gt 0 ]] && pass_args $@
@@ -536,18 +542,6 @@ main() {
     # check background tasks status
     check_status
 
-    # ------------------------------------------------------------------
-    # 自更新: raw.githubusercontent.com 在部分地区会命中旧缓存,
-    # 引导脚本可能是老版本(不会装定制内核)。payload 里才是最新脚本,
-    # 不一致就直接换用 payload 版本重跑。
-    # ------------------------------------------------------------------
-    if [[ -z ${SB_RESUME:-} && -f $is_sh_dir/install.sh ]]; then
-        if ! cmp -s "$is_sh_dir/install.sh" "$0" 2>/dev/null; then
-            msg warn "检测到更新版脚本, 自动切换到最新版重跑"
-            SB_RESUME=1 exec bash "$is_sh_dir/install.sh" "$@"
-        fi
-    fi
-
     # 端口检测工具（netstat/ss），没有它没法判断端口占用
     ensure_port_check_tool
 
@@ -579,6 +573,18 @@ main() {
         cp -rf $PWD/* $is_sh_dir
     else
         extract_payload $is_sh_ok $is_sh_dir
+    fi
+
+    # ------------------------------------------------------------------
+    # 自更新: raw.githubusercontent.com 在部分地区会命中旧缓存,
+    # 引导脚本可能是老版本(不会装定制内核)。payload 里才是最新脚本,
+    # 不一致就直接换用 payload 版本重跑。
+    # ------------------------------------------------------------------
+    if [[ -z ${SB_RESUME:-} && -f $is_sh_dir/install.sh ]]; then
+        if ! cmp -s "$is_sh_dir/install.sh" "$0" 2>/dev/null; then
+            msg warn "检测到更新版脚本, 自动切换到最新版重跑"
+            SB_RESUME=1 exec bash "$is_sh_dir/install.sh" "$@"
+        fi
     fi
 
     # create core bin dir
