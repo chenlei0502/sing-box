@@ -123,7 +123,9 @@ load() {
 # wget add --no-check-certificate
 _wget() {
     [[ $proxy ]] && export https_proxy=$proxy
-    wget --no-check-certificate $*
+    # 必须用 "$@"：$* 会把 --header="Authorization: token xxx" 里的空格拆开，
+    # 导致 wget 把 token/xxx 当成要下载的 URL。
+    wget --no-check-certificate "$@"
 }
 
 # print a mesage
@@ -192,6 +194,7 @@ install_pkg() {
 download() {
     case $1 in
     core)
+        use_auth=0
         [[ ! $is_core_ver ]] && is_core_ver=$(_wget -qO- "https://api.github.com/repos/${is_core_repo}/releases/latest?v=$RANDOM" | grep tag_name | grep -E -o 'v([0-9.]+)')
         [[ $is_core_ver ]] && link="https://github.com/${is_core_repo}/releases/download/${is_core_ver}/${is_core}-${is_core_ver:1}-linux-${is_arch}.tar.gz"
         name=$is_core_name
@@ -202,7 +205,9 @@ download() {
         name="$is_core_name 脚本"
         tmpfile=$tmpsh
         is_ok=$is_sh_ok
+        use_auth=0
         if [ ${#wget_auth[@]} -gt 0 ]; then
+            use_auth=1
             # 私有仓库: github.com 的 release 直链对私有库一律 404,
             # 改走 codeload 的 tarball（带 token 可读私有库）
             link=https://codeload.github.com/${is_sh_repo}/tar.gz/refs/heads/${SH_REF}
@@ -213,6 +218,7 @@ download() {
         fi
         ;;
     jq)
+        use_auth=0
         link=https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-$is_arch
         name="jq"
         tmpfile=$tmpjq
@@ -222,7 +228,9 @@ download() {
 
     [[ $link ]] && {
         msg warn "下载 ${name} > ${link}"
-        if _wget -t 3 -q -c ${wget_auth[@]+"${wget_auth[@]}"} $link -O $tmpfile; then
+        local auth=()
+        [[ $use_auth == 1 ]] && auth=(${wget_auth[@]+"${wget_auth[@]}"})
+        if _wget -t 3 -q -c ${auth[@]+"${auth[@]}"} "$link" -O $tmpfile; then
             mv -f $tmpfile $is_ok
         fi
     }

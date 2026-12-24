@@ -43,7 +43,7 @@ download() {
         if [ ${#wget_auth[@]} -gt 0 ]; then
             # 私有仓库走 codeload tarball（github.com release 直链对私有库 404）
             link="https://codeload.github.com/${is_sh_repo}/tar.gz/refs/tags/${latest_ver}"
-            download_file
+            download_file_auth
             tar zxf $tmpfile --strip-components=1 -C $is_sh_dir
         else
             link="https://github.com/${is_sh_repo}/releases/download/${latest_ver}/code.tar.gz"
@@ -67,7 +67,15 @@ download() {
     unset latest_ver
 }
 download_file() {
-    if ! _wget -t 5 -c $link -O $tmpfile; then
+    if ! _wget -t 5 -c "$link" -O $tmpfile; then
+        rm -rf $tmpdir
+        err "\n下载 ${name} 失败.\n"
+    fi
+}
+
+# 带鉴权头的下载（只用于私有仓库）
+download_file_auth() {
+    if ! _wget -t 5 -c ${wget_auth[@]+"${wget_auth[@]}"} "$link" -O $tmpfile; then
         rm -rf $tmpdir
         err "\n下载 ${name} 失败.\n"
     fi
