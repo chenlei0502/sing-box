@@ -72,8 +72,23 @@ extras_install_traffic() {
     cp -f $src/sb_traffic.py $EXTRAS_TRAFFIC_DIR/sb_traffic.py
     chmod +x $EXTRAS_TRAFFIC_DIR/sb_traffic.py
 
-    # clash_api 是采集器的数据来源, 缺失就补上
+    # clash_api 是采集器的数据来源。233boy 脚本每次重写 config.json 都会丢掉
+    # experimental.clash_api, 所以 secret 单独存文件, 由采集器自愈时写回配置。
+    local secret_file=/etc/sing-box/.clash_api_secret
+    if [[ ! -s $secret_file ]]; then
+        if extras_need_pkg openssl; then
+            openssl rand -hex 16 >$secret_file 2>/dev/null
+        else
+            python3 -c "import secrets;print(secrets.token_hex(16))" >$secret_file 2>/dev/null
+        fi
+        chmod 600 $secret_file
+    fi
+
+    # 把 experimental.clash_api 补回 config.json
     python3 $EXTRAS_TRAFFIC_DIR/sb_traffic.py heal >/dev/null 2>&1
+    if [[ $is_systemd ]]; then
+        systemctl restart sing-box >/dev/null 2>&1
+    fi
 
     if [[ $is_systemd ]]; then
         cp -f $src/units/sb-traffic.service /etc/systemd/system/
@@ -183,6 +198,6 @@ extras_install() {
     printf "\n  \033[36m==> 定制扩展 (流量统计 / 订阅服务)\033[0m\n"
     extras_install_traffic
     extras_install_sub
-    extras_seed_nodes
+    # 注意: 预置节点由 install.sh 单独调用 (SKIP_EXTRAS=1 时也要预置), 不要在这里重复调
     return 0
 }

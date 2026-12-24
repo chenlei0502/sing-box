@@ -64,8 +64,10 @@ ensure_port_check_tool() {
     if [[ $(type -P netstat) ]] || [[ $(type -P ss) ]]; then
         return 0
     fi
-    local pkgs=""
-    case $cmd in
+    local pkgs="" c
+    # $cmd 是完整路径(如 /usr/bin/apt-get), 要用 basename 判断
+    c=$(basename "${cmd:-}")
+    case $c in
     apt-get) pkgs="iproute2" ;;
     yum|dnf) pkgs="iproute" ;;
     zypper) pkgs="iproute" ;;
@@ -434,7 +436,8 @@ exit_and_del_tmpdir() {
         echo
         exit 1
     }
-    exit
+    # 注意: 上一条 [[ ]] 判断失败会让 $? = 1, 直接 exit 会把错误码带出去
+    exit 0
 }
 
 # main
