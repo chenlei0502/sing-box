@@ -98,6 +98,47 @@ fi
 # apt-get, yum, zypper or apk
 cmd=$(type -P apt-get || type -P yum || type -P zypper || type -P apk)
 
+# ---- 端口占用检测 ----
+# 没有 netstat/ss 时无法判断端口是否被占用
+is_cant_test_port=0
+is_used_port=""
+ensure_port_check_tool() {
+    if [[ $(type -P netstat) ]] || [[ $(type -P ss) ]]; then
+        return 0
+    fi
+    local pkgs=""
+    case $cmd in
+    apt-get) pkgs="iproute2" ;;
+    yum|dnf) pkgs="iproute" ;;
+    zypper) pkgs="iproute" ;;
+    apk) pkgs="iproute2" ;;
+    esac
+    [[ -z $pkgs ]] && return 1
+    warn "安装端口检测工具 > $pkgs"
+    if [[ $cmd =~ apk ]]; then
+        apk update &>/dev/null
+        apk add $pkgs &>/dev/null
+    else
+        $cmd install -y $pkgs &>/dev/null || {
+            $cmd update -y &>/dev/null
+            $cmd install -y $pkgs &>/dev/null
+        }
+    fi
+    [[ $(type -P netstat) ]] || [[ $(type -P ss) ]]
+}
+# 载入时确保有端口检测工具（只在缺失时才安装）
+ensure_port_check_tool &>/dev/null
+refresh_used_ports() {
+    if [[ $(type -P netstat) ]]; then
+        is_used_port="$(netstat -tunlp 2>/dev/null | sed -n 's/.*:\([0-9]\+\).*/\1/p' | sort -nu)"
+    elif [[ $(type -P ss) ]]; then
+        is_used_port="$(ss -tunlp 2>/dev/null | sed -n 's/.*:\([0-9]\+\).*/\1/p' | sort -nu)"
+    else
+        is_cant_test_port=1
+        is_used_port=""
+    fi
+}
+
 # x64
 case $(uname -m) in
 amd64 | x86_64)

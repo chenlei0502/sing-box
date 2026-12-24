@@ -55,6 +55,45 @@ warn() {
 
 # apt-get, yum, zypper or apk
 cmd=$(type -P apt-get || type -P yum || type -P zypper || type -P apk)
+
+# ---- 端口占用检测 ----
+# 没有 netstat/ss 时无法判断端口是否被占用
+is_cant_test_port=0
+is_used_port=""
+ensure_port_check_tool() {
+    if [[ $(type -P netstat) ]] || [[ $(type -P ss) ]]; then
+        return 0
+    fi
+    local pkgs=""
+    case $cmd in
+    apt-get) pkgs="iproute2" ;;
+    yum|dnf) pkgs="iproute" ;;
+    zypper) pkgs="iproute" ;;
+    apk) pkgs="iproute2" ;;
+    esac
+    [[ -z $pkgs ]] && return 1
+    warn "安装端口检测工具 > $pkgs"
+    if [[ $cmd =~ apk ]]; then
+        apk update &>/dev/null
+        apk add $pkgs &>/dev/null
+    else
+        $cmd install -y $pkgs &>/dev/null || {
+            $cmd update -y &>/dev/null
+            $cmd install -y $pkgs &>/dev/null
+        }
+    fi
+    [[ $(type -P netstat) ]] || [[ $(type -P ss) ]]
+}
+refresh_used_ports() {
+    if [[ $(type -P netstat) ]]; then
+        is_used_port="$(netstat -tunlp 2>/dev/null | sed -n 's/.*:\([0-9]\+\).*/\1/p' | sort -nu)"
+    elif [[ $(type -P ss) ]]; then
+        is_used_port="$(ss -tunlp 2>/dev/null | sed -n 's/.*:\([0-9]\+\).*/\1/p' | sort -nu)"
+    else
+        is_cant_test_port=1
+        is_used_port=""
+    fi
+}
 [[ ! $cmd ]] && err "此脚本仅支持 ${yellow}(Ubuntu or Debian or CentOS or SUSE or Alpine)${none}."
 
 # systemd or openrc
@@ -468,6 +507,9 @@ main() {
 
     # check background tasks status
     check_status
+
+    # 端口检测工具（netstat/ss），没有它没法判断端口占用
+    ensure_port_check_tool
 
     # test $is_core_file
     if [[ $is_core_file ]]; then

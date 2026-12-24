@@ -182,7 +182,8 @@ is_test() {
         fi
         ;;
     port_used)
-        [[ $(is_port_used $2) && ! $is_cant_test_port ]] && echo ok
+        # 用返回码判断，避免把提示文字当成"端口已占用"
+        if is_port_used $2; then echo ok; fi
         ;;
     domain)
         echo $2 | grep -E -i '^\w(\w|\-|\.)?+\.\w+$'
@@ -198,19 +199,13 @@ is_test() {
 }
 
 is_port_used() {
-    if [[ $(type -P netstat) ]]; then
-        [[ ! $is_used_port ]] && is_used_port="$(netstat -tunlp | sed -n 's/.*:\([0-9]\+\).*/\1/p' | sort -nu)"
-        echo $is_used_port | sed 's/ /\n/g' | grep ^${1}$
-        return
+    local port=$1
+    if [[ ! $is_used_port ]]; then
+        refresh_used_ports
     fi
-    if [[ $(type -P ss) ]]; then
-        [[ ! $is_used_port ]] && is_used_port="$(ss -tunlp | sed -n 's/.*:\([0-9]\+\).*/\1/p' | sort -nu)"
-        echo $is_used_port | sed 's/ /\n/g' | grep ^${1}$
-        return
-    fi
-    is_cant_test_port=1
-    msg "$is_warn 无法检测端口是否可用."
-    msg "请执行: $(_yellow "${cmd} update -y; ${cmd} install net-tools -y") 来修复此问题."
+    # 没有 netstat/ss 时无法判断，一律当作"未被占用"，不要把提示文字当成结果
+    [[ $is_cant_test_port == 1 ]] && return 1
+    echo $is_used_port | tr ' ' '\n' | grep -qx "$port"
 }
 
 # ask input a string or pick a option for list.
