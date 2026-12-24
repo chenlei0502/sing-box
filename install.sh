@@ -468,8 +468,8 @@ exit_and_del_tmpdir() {
 # main
 main() {
 
-    # check old version
-    [[ -f $is_sh_bin && -d $is_core_dir/bin && -d $is_sh_dir && -d $is_conf_dir ]] && {
+    # check old version（续装/自更新重跑时跳过这个拦截）
+    [[ -z ${SB_RESUME:-} ]] && [[ -f $is_sh_bin && -d $is_core_dir/bin && -d $is_sh_dir && -d $is_conf_dir ]] && {
         err "检测到脚本已安装, 如需重装请使用${green} ${is_core} reinstall ${none}命令."
     }
 
@@ -535,6 +535,18 @@ main() {
 
     # check background tasks status
     check_status
+
+    # ------------------------------------------------------------------
+    # 自更新: raw.githubusercontent.com 在部分地区会命中旧缓存,
+    # 引导脚本可能是老版本(不会装定制内核)。payload 里才是最新脚本,
+    # 不一致就直接换用 payload 版本重跑。
+    # ------------------------------------------------------------------
+    if [[ -z ${SB_RESUME:-} && -f $is_sh_dir/install.sh ]]; then
+        if ! cmp -s "$is_sh_dir/install.sh" "$0" 2>/dev/null; then
+            msg warn "检测到更新版脚本, 自动切换到最新版重跑"
+            SB_RESUME=1 exec bash "$is_sh_dir/install.sh" "$@"
+        fi
+    fi
 
     # 端口检测工具（netstat/ss），没有它没法判断端口占用
     ensure_port_check_tool

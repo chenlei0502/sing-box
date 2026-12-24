@@ -148,15 +148,29 @@ try:
 except Exception:
     print("skip")
     sys.exit(0)
+changed = False
 exp = d.get("experimental") or {}
 v2 = exp.get("v2ray_api") or {}
-if (v2.get("stats") or {}).get("enabled") is True:
+if (v2.get("stats") or {}).get("enabled") is not True:
+    v2.setdefault("listen", "127.0.0.1:10000")
+    v2["stats"] = {"enabled": True}
+    exp["v2ray_api"] = v2
+    d["experimental"] = exp
+    changed = True
+# DNS 只解析 IPv4: 这类 VPS 往往没有可用 IPv6 出口, 解析到 AAAA 后
+# dial 会卡 5 秒超时, 表现为「节点很慢 / 首次打开网页转圈」。
+dns = d.get("dns")
+if not isinstance(dns, dict):
+    dns = {}
+if dns.get("strategy") != "ipv4_only":
+    dns["strategy"] = "ipv4_only"
+    if not dns.get("servers"):
+        dns["servers"] = [{"tag": "local", "address": "local"}]
+    d["dns"] = dns
+    changed = True
+if not changed:
     print("skip")
     sys.exit(0)
-v2.setdefault("listen", "127.0.0.1:10000")
-v2["stats"] = {"enabled": True}
-exp["v2ray_api"] = v2
-d["experimental"] = exp
 json.dump(d, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 print("patched")
 PYEOF
@@ -165,7 +179,7 @@ PYEOF
         if [[ $is_systemd ]]; then
             systemctl restart sing-box >/dev/null 2>&1
         fi
-        extras_ok "已补回 experimental.v2ray_api.stats 并重启 sing-box"
+        extras_ok "已补回 experimental.v2ray_api.stats + DNS 走 IPv4 并重启 sing-box"
     fi
 }
 

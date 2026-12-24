@@ -62,6 +62,11 @@ sb_report.py —— sing-box 流量采集器（把流量上报到 FastVPN 平台
     SB_STATS_BASE       统计基线文件（重启后接着算增量），默认 /var/lib/sb-traffic/.stats_base.json
     SB_LOG_BACKFILL     启动时回读日志的字节数，默认 1048576（1MB，用来认领存量连接）
 
+重启前结算
+    平台在重启内核前会执行 `systemctl kill -s SIGUSR2 sb-report`，
+    采集器收到后立刻把这一轮的增量上报一次。这样内核计数归零时，
+    「重启前最后一段流量」已经进账，不会凭空消失。
+
 用法
     python3 sb_report.py            # 前台跑（调试用）
     systemctl restart sb-report     # 正式跑（systemd）
@@ -121,6 +126,15 @@ _running = True
 # 全局累计基准（用于兜底，防止连接秒断导致流量丢失）
 _last_global_up = None
 _last_global_dn = None
+
+# 重启前结算：平台在重启内核前会发 SIGUSR2，让采集器立刻把这一轮增量报上去，
+# 这样「重启前最后一段流量」不会因为内核计数归零而凭空消失。
+_flush_requested = False
+# 内核重启次数（自己数，比 systemd 的 NRestarts 准 —— 手动 restart 不计入 NRestarts）
+_restart_count = 0
+RESTART_FILE = os.environ.get(
+    "SB_RESTART_FILE", "/var/lib/sb-traffic/.restarts.json"
+).strip()
 
 # ---- V2Ray Stats 口径的状态 ----
 _stats_base = {}      # 计数器名 -> 上一次的值
@@ -257,6 +271,30 @@ def load_stats_base() -> None:
         _stats_base = {}
 
 
+def load_restart_count() -> None:
+    """读上次记的内核重启次数（采集器自己重启也不丢）。"""
+    global _restart_count
+    try:
+        with open(RESTART_FILE, "r") as f:
+            data = json.load(f)
+        _restart_count = int(data.get("restarts") or 0)
+    except Exception:
+        _restart_count = 0
+
+
+def save_restart_count() -> None:
+    try:
+        folder = os.path.dirname(RESTART_FILE)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        tmp = RESTART_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"restarts": _restart_count}, f)
+        os.replace(tmp, RESTART_FILE)
+    except Exception:
+        pass
+
+
 def save_stats_base() -> None:
     try:
         folder = os.path.dirname(STATS_BASE_FILE)
@@ -354,7 +392,10 @@ def poll_stats():
     _stats_ok = True
     device_delta, node_delta, restarted = stats_delta(counters)
     if restarted:
-        log("检测到内核重启，统计基线已重置")
+        global _restart_count
+        _restart_count += 1
+        save_restart_count()
+        log("检测到内核重启，统计基线已重置（累计重启 %d 次）" % _restart_count)
     for tag, val in node_delta.items():
         bucket = _buckets.setdefault(tag, {"upload": 0, "download": 0})
         bucket["upload"] += val["upload"]
@@ -507,7 +548,7 @@ def report():
     payload = {
         "server_id": SERVER_ID,
         "server_host": SERVER_HOST,
-        "restarts": restarts(),
+        "restarts": max(_restart_count, restarts()),
         "mode": "stats" if _stats_ok else "clash",
         "nodes": nodes,
     }
@@ -555,6 +596,13 @@ def stop(signum, frame):
     log("收到信号 %s，退出前再报一次" % signum)
 
 
+def flush_now(signum, frame):
+    """SIGUSR2：立刻把当前增量上报一次（平台重启内核前用来结算流量）。"""
+    global _flush_requested
+    _flush_requested = True
+    log("收到 SIGUSR2，立刻结算并上报一次流量")
+
+
 # ------------------------------------------------------------------ 自愈
 def heal_v2ray_api() -> bool:
     """保证 config.json 里有 experimental.v2ray_api.stats。
@@ -600,10 +648,12 @@ def heal_v2ray_api() -> bool:
 
 
 def main():
+    global _flush_requested
     if not TOKEN:
         log("没配置 SB_TOKEN，无法上报（去后台「流量统计」页面复制令牌）")
         return 2
     log("采集器启动：上报地址 %s，间隔 %ds" % (REPORT_URL, REPORT_INTERVAL))
+    load_restart_count()
     if STATS_MODE != "0":
         load_stats_base()
         probe = fetch_stats()
@@ -616,6 +666,7 @@ def main():
     log("回读访问日志：识别到 %d 条终端映射" % len(_key_dev))
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGUSR2, flush_now)
     next_report = time.time() + REPORT_INTERVAL
     next_heal = time.time() + SB_HEAL_INTERVAL
     while _running:
@@ -629,6 +680,12 @@ def main():
             except Exception as e:
                 log("自愈失败：%s" % e)
             next_heal = time.time() + SB_HEAL_INTERVAL
+        if _flush_requested:
+            _flush_requested = False
+            try:
+                report()
+            except Exception as e:
+                log("结算上报失败：%s" % e)
         if time.time() >= next_report:
             report()
             next_report = time.time() + REPORT_INTERVAL
