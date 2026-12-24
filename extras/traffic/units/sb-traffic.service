@@ -1,0 +1,16 @@
+[Unit]
+Description=sing-box traffic collector (per-node / per-user accounting)
+After=network.target sing-box.service
+Wants=sing-box.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/sb-traffic/sb_traffic.py serve
+Restart=always
+RestartSec=5
+WorkingDirectory=/opt/sb-traffic
+# 采集器自己会补回被 233boy 脚本覆盖掉的 experimental.clash_api
+NoNewPrivileges=false
+
+[Install]
+WantedBy=multi-user.target

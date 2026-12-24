@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically ensure experimental.clash_api exists in sing-box config
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

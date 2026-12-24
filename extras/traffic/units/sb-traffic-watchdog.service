@@ -1,0 +1,7 @@
+[Unit]
+Description=sing-box clash_api self-heal check
+After=sing-box.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/sb-traffic/sb_traffic.py heal

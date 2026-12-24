@@ -1,0 +1,14 @@
+[Unit]
+Description=Shadowrocket / Clash subscription static server
+After=network.target
+
+[Service]
+Type=simple
+Environment=SUB_PORT=18081
+WorkingDirectory=/www/sub
+ExecStart=/usr/bin/python3 /www/sub/server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
