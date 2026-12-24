@@ -14,6 +14,10 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
 elif [[ -n "${GH_TOKEN:-}" ]]; then
     wget_auth=(--header="Authorization: token ${GH_TOKEN}")
 fi
+# 私有仓库的 payload 走 codeload tarball（顶层多一层 <repo>-<branch>/），解包时要剥一层。
+# 注意：download sh & 跑在后台子进程里，子 shell 设的变量传不回主 shell，必须在这里决定。
+is_sh_strip=0
+[[ ${#wget_auth[@]} -gt 0 ]] && is_sh_strip=1
 # 脚本分支（拉 payload 用）
 SH_REF="${SH_REF:-main}"
 # 扩展开关
@@ -211,10 +215,9 @@ download() {
             # 私有仓库: github.com 的 release 直链对私有库一律 404,
             # 改走 codeload 的 tarball（带 token 可读私有库）
             link=https://codeload.github.com/${is_sh_repo}/tar.gz/refs/heads/${SH_REF}
-            is_sh_strip=1
+            # 解包是否剥一层由主 shell 的 is_sh_strip 决定（见文件头部）
         else
             link=https://github.com/${is_sh_repo}/releases/latest/download/code.tar.gz
-            is_sh_strip=0
         fi
         ;;
     jq)
