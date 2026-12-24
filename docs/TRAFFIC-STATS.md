@@ -244,3 +244,131 @@ Evoxt 控制台一般直接显示**月度出站流量**和配额 —— 你要�
 - [ ] 加 iptables 计数规则做交叉校验
 - [ ] 加一个只读查询命令：`./tools/rr.sh 'sr-traffic show'`（今日/总计/按节点）
 - [ ] 可选：把统计结果也挂到订阅落地页 `http://<你的服务器IP>:18081/`
+
+---
+
+## 7. 按用户 / 按终端精确计费（v2ray_api stats 口径）
+
+前面 1~6 节是「节点级」统计：能知道这台机器总用了多少、每个节点用了多少，
+但**不知道是哪个用户用掉的**。要按用户（终端）计费，必须走内核的
+`experimental.v2ray_api`。
+
+### 7.1 为什么官方内核不行
+
+上游 sing-box 把 v2ray_api 放在 build tag 后面：
+
+| 文件 | build tag | 作用 |
+|---|---|---|
+| `include/v2rayapi.go` | `with_v2ray_api` | 真实现 |
+| `include/v2rayapi_stub.go` | `!with_v2ray_api` | 空壳，报错 |
+
+官方 release 二进制是**空壳**：
+
+```
+$ sing-box api ...   # 或直接看 include/v2rayapi_stub.go
+v2ray api is not included in this build, rebuild with -tags with_v2ray_api
+```
+
+`sing-box version` 的 Tags 里没有 `with_v2ray_api` 就是官方版。
+
+### 7.2 定制内核（仓库 kernel/ 目录）
+
+| 文件 | 说明 |
+|---|---|
+| `kernel/build_kernel.sh` | 一键编译：拉上游 → 打补丁 → 编内核 + sb-stats |
+| `kernel/patches/v2rayapi-stats-all-users.patch` | 白名单为空 = 统计**全部**用户（上游默认要求白名单非空才计数 user） |
+| `kernel/cmd/sb-stats/main.go` | 读 stats 的小工具，输出 `user>>>dev-N>>>traffic>>>uplink` 这样的 JSON |
+
+编译：
+
+```bash
+bash kernel/build_kernel.sh                  # amd64
+GOARCH=arm64 bash kernel/build_kernel.sh     # arm64
+# 产物: dist/kernel/sing-box-linux-<arch>  dist/kernel/sb-stats-linux-<arch>
+```
+
+发布：把两个产物传到 `CUSTOM_KERNEL_REPO`（默认 `chenlei0502/sing-box-kernel`）
+的 release，命名 `sing-box-linux-<arch>` / `sb-stats-linux-<arch>`，
+安装脚本就会优先拉定制内核（拉不到才退回官方，并提示流量只能统计到节点级）。
+
+### 7.3 内核配置
+
+```json
+{
+  "experimental": {
+    "v2ray_api": {
+      "listen": "127.0.0.1:10000",
+      "stats": { "enabled": true }
+    }
+  }
+}
+```
+
+`stats` 里不填 `users` = 统计全部（补丁把「白名单为空」当成「全统计」）。
+
+⚠️ 233boy 脚本每次重装/升级节点都会重写 `config.json`，`experimental` 整块被冲掉，
+一冲掉内核就不再上报终端级计数器，流量悄悄退化成节点级。
+所以装了采集器的机器必须有自愈：`src/extra.sh` 的 `extras_ensure_v2ray_api`
++ 采集器自己的 `heal_v2ray_api()`（每 5 分钟检查一次，缺了补回并重启内核）。
+
+### 7.4 采集器
+
+`extras/traffic/sb_report.py`（与 FastVPN 平台仓 `scripts/sb_report.py` 保持同步）：
+
+- 每 3 秒拉一次 stats 快照，和上次基线做差 → 本轮增量
+- 内核重启导致计数归零时，基线自动重置，不会算成负数
+- 每 30 秒 POST 到平台：`/api/v1/admin/singbox/traffic/report`
+  （`Header: X-Traffic-Token`，令牌在后台「流量统计」页面拿）
+- 环境变量写在 `/opt/sb-traffic/sb-report.env`（权限 600），systemd 单元 `sb-report.service`
+
+统计口径对照：
+
+| 口径 | 计数器 | 粒度 | 说明 |
+|---|---|---|---|
+| 终端 | `user>>>dev-3>>>traffic>>>uplink` | 用户 × 终端 | 跨节点汇总，计费用这个 |
+| 节点 | `inbound>>>vless-reality-443-443>>>traffic>>>downlink` | 入站节点 | 看板用这个 |
+| 整机 | Clash API `uploadTotal/downloadTotal` | 机器 | 交叉校验 |
+
+### 7.5 Shadowsocks 必须开多用户
+
+SS 2022 单密码模式下，所有人共用一个密码，流量全记在
+`inbound>>>ss-1080-1080` 上，**归不到任何用户**。
+sing-box 支持 SS 多用户（`option.ShadowsocksInboundOptions.Users`）：
+
+```json
+{
+  "type": "shadowsocks",
+  "method": "2022-blake3-aes-256-gcm",
+  "password": "<主密钥 base64 PSK>",       // 必须保留，否则内核起不来
+  "users": [
+    { "name": "dev-3", "password": "<base64 PSK>" },
+    { "name": "dev-4", "password": "<base64 PSK>" }
+  ]
+}
+```
+
+坑：2022 系列走多用户时，**主密钥和每个用户密码都必须是合法 base64 PSK**，
+长度还要对上加密方式（aes-256-gcm / chacha20 是 32 字节，aes-128-gcm 是 16 字节），
+否则内核直接报错起不来。
+
+> 切换成多用户后，客户端的 SS 密码会变，**用户必须重新导入订阅**。
+
+### 7.6 一台设备 = 一个终端 = 一套凭据
+
+同一个人可能有手机、电脑、平板三台设备。要分别计费：
+
+- 平台给每个用户开 N 台终端（后台「订阅设置」默认 3 台）
+- 每台终端在每个节点上有**独立凭据**，写进内核 `users[].name`（= `dev-N`）
+- 内核按 `metadata.User` 把流量报到 `user>>>dev-N`，采集器据此归账
+- 每台终端有**独立的订阅链接**：`/api/v1/subscribe/<token>?device=<终端ID>`
+  —— 客户端各自导入自己的那条，两台设备才不会挤成一台
+
+### 7.7 新节点部署检查清单
+
+```bash
+sing-box version | grep with_v2ray_api      # 有才支持终端级统计
+python3 -c "import json;print(json.load(open('/etc/sing-box/config.json'))['experimental'])"
+/etc/sing-box/bin/sb-stats                 # 能输出 user>>>dev-N 就对了
+systemctl status sb-report                 # 采集器在跑
+journalctl -u sb-report -n 50 | grep 上报   # 有「已上报 N 个终端」
+```

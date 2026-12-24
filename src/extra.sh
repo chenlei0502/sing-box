@@ -90,6 +90,38 @@ extras_install_traffic() {
         systemctl restart sing-box >/dev/null 2>&1
     fi
 
+    # ---------------------------------------------------------------- 平台上报口径
+    # sb_traffic.py 是本地 SQLite + 面板(独立使用);
+    # sb_report.py 是「上报到 FastVPN 平台」的精确口径采集器(按终端归因)。
+    if [[ -f $src/sb_report.py ]]; then
+        cp -f $src/sb_report.py $EXTRAS_TRAFFIC_DIR/sb_report.py
+        chmod +x $EXTRAS_TRAFFIC_DIR/sb_report.py
+        # 上报令牌: 后台「流量统计」页面复制。留空也没关系, 填好再 restart 即可。
+        if [[ ! -f $EXTRAS_TRAFFIC_DIR/sb-report.env ]]; then
+            {
+                echo "SB_TOKEN="
+                echo "SB_SERVER_ID=0"
+                echo "SB_REPORT_URL=http://127.0.0.1:8010/api/v1/admin/singbox/traffic/report"
+                echo "SB_REPORT_INTERVAL=30"
+                echo "SB_POLL=3"
+                echo "SB_STATS=auto"
+                echo "SB_STATS_BIN=/etc/sing-box/bin/sb-stats"
+            } >$EXTRAS_TRAFFIC_DIR/sb-report.env
+            chmod 600 $EXTRAS_TRAFFIC_DIR/sb-report.env
+        fi
+        if [[ $is_systemd ]]; then
+            cp -f $src/units/sb-report.service /etc/systemd/system/
+            systemctl enable sb-report.service >/dev/null 2>&1
+            systemctl restart sb-report.service >/dev/null 2>&1
+            extras_ok "上报采集器: sb-report.service (令牌在 $EXTRAS_TRAFFIC_DIR/sb-report.env 里填 SB_TOKEN)"
+        fi
+    fi
+
+    # ---------------------------------------------------------------- v2ray_api.stats
+    # 终端级计费要靠内核的 v2ray_api 统计(上报 user>>>dev-N 级计数器)。
+    # 233boy 脚本每次重写 config.json 都会把这块冲掉, 这里补回去。
+    extras_ensure_v2ray_api
+
     if [[ $is_systemd ]]; then
         cp -f $src/units/sb-traffic.service /etc/systemd/system/
         cp -f $src/units/sb-traffic-watchdog.service /etc/systemd/system/
@@ -100,6 +132,40 @@ extras_install_traffic() {
         extras_ok "流量采集器: sb-traffic.service (面板 127.0.0.1:9091)"
     else
         extras_log "流量采集器: 请手动运行 python3 $EXTRAS_TRAFFIC_DIR/sb_traffic.py serve"
+    fi
+}
+
+# 保证 config.json 里有 experimental.v2ray_api.stats(缺了就补 + 重启内核)
+extras_ensure_v2ray_api() {
+    local cfg=/etc/sing-box/config.json
+    [[ -f $cfg ]] || return 1
+    local patched
+    patched=$(python3 - "$cfg" <<'PYEOF' 2>/dev/null
+import json, sys
+path = sys.argv[1]
+try:
+    d = json.load(open(path, encoding="utf-8"))
+except Exception:
+    print("skip")
+    sys.exit(0)
+exp = d.get("experimental") or {}
+v2 = exp.get("v2ray_api") or {}
+if (v2.get("stats") or {}).get("enabled") is True:
+    print("skip")
+    sys.exit(0)
+v2.setdefault("listen", "127.0.0.1:10000")
+v2["stats"] = {"enabled": True}
+exp["v2ray_api"] = v2
+d["experimental"] = exp
+json.dump(d, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+print("patched")
+PYEOF
+)
+    if [[ $patched == patched ]]; then
+        if [[ $is_systemd ]]; then
+            systemctl restart sing-box >/dev/null 2>&1
+        fi
+        extras_ok "已补回 experimental.v2ray_api.stats 并重启 sing-box"
     fi
 }
 

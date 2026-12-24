@@ -159,6 +159,10 @@ is_core_name=sing-box
 is_core_dir=/etc/$is_core
 is_core_bin=$is_core_dir/bin/$is_core
 is_core_repo=SagerNet/$is_core
+# 定制内核仓库：带 experimental.v2ray_api, 才能按用户/终端统计流量。
+# 内核源码 + 补丁 + 构建脚本见本仓库 kernel/ 目录。
+CUSTOM_KERNEL_REPO=${CUSTOM_KERNEL_REPO:-chenlei0502/sing-box-kernel}
+is_sb_stats_bin=$is_core_dir/bin/sb-stats
 is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core

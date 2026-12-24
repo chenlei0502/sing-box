@@ -1,0 +1,19 @@
+[Unit]
+Description=sing-box 流量采集器（上报到 FastVPN 平台）
+After=network.target sing-box.service
+Wants=sing-box.service
+
+[Service]
+Type=simple
+EnvironmentFile=/opt/sb-traffic/sb-report.env
+ExecStart=/usr/bin/python3 /opt/sb-traffic/sb_report.py
+Restart=always
+RestartSec=10
+WorkingDirectory=/opt/sb-traffic
+StandardOutput=append:/var/log/sb-report.log
+StandardError=append:/var/log/sb-report.log
+# 采集器自己会补回被 233boy 脚本覆盖掉的 experimental.v2ray_api.stats
+NoNewPrivileges=false
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,40 @@
+diff --git a/experimental/v2rayapi/stats.go b/experimental/v2rayapi/stats.go
+index 6f38fdd..51d6b89 100644
+--- a/experimental/v2rayapi/stats.go
++++ b/experimental/v2rayapi/stats.go
+@@ -67,9 +67,9 @@ func (s *StatsService) RoutedConnection(ctx context.Context, conn net.Conn, meta
+ 	outbound := matchOutbound.Tag()
+ 	var readCounter []*atomic.Int64
+ 	var writeCounter []*atomic.Int64
+-	countInbound := inbound != "" && s.inbounds[inbound]
++	countInbound := inbound != "" && (len(s.inbounds) == 0 || s.inbounds[inbound])
+ 	countOutbound := outbound != "" && s.outbounds[outbound]
+-	countUser := user != "" && s.users[user]
++	countUser := user != "" && (len(s.users) == 0 || s.users[user])
+ 	if !countInbound && !countOutbound && !countUser {
+ 		return conn
+ 	}
+@@ -96,9 +96,9 @@ func (s *StatsService) RoutedPacketConnection(ctx context.Context, conn N.Packet
+ 	outbound := matchOutbound.Tag()
+ 	var readCounter []*atomic.Int64
+ 	var writeCounter []*atomic.Int64
+-	countInbound := inbound != "" && s.inbounds[inbound]
++	countInbound := inbound != "" && (len(s.inbounds) == 0 || s.inbounds[inbound])
+ 	countOutbound := outbound != "" && s.outbounds[outbound]
+-	countUser := user != "" && s.users[user]
++	countUser := user != "" && (len(s.users) == 0 || s.users[user])
+ 	if !countInbound && !countOutbound && !countUser {
+ 		return conn
+ 	}
+@@ -125,9 +125,9 @@ func (s *StatsService) RoutedFlow(ctx context.Context, metadata adapter.InboundC
+ 	outbound := matchOutbound.Tag()
+ 	var uplinkCounter []*atomic.Int64
+ 	var downlinkCounter []*atomic.Int64
+-	countInbound := inbound != "" && s.inbounds[inbound]
++	countInbound := inbound != "" && (len(s.inbounds) == 0 || s.inbounds[inbound])
+ 	countOutbound := outbound != "" && s.outbounds[outbound]
+-	countUser := user != "" && s.users[user]
++	countUser := user != "" && (len(s.users) == 0 || s.users[user])
+ 	if !countInbound && !countOutbound && !countUser {
+ 		return nil
+ 	}
