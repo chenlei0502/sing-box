@@ -14,6 +14,8 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
 elif [[ -n "${GH_TOKEN:-}" ]]; then
     wget_auth=(--header="Authorization: token ${GH_TOKEN}")
 fi
+# 脚本分支（拉 payload 用）
+SH_REF="${SH_REF:-main}"
 # 扩展开关
 SKIP_EXTRAS=0
 EXTRAS_NODES=""
@@ -197,10 +199,18 @@ download() {
         is_ok=$is_core_ok
         ;;
     sh)
-        link=https://github.com/${is_sh_repo}/releases/latest/download/code.tar.gz
         name="$is_core_name 脚本"
         tmpfile=$tmpsh
         is_ok=$is_sh_ok
+        if [ ${#wget_auth[@]} -gt 0 ]; then
+            # 私有仓库: github.com 的 release 直链对私有库一律 404,
+            # 改走 codeload 的 tarball（带 token 可读私有库）
+            link=https://codeload.github.com/${is_sh_repo}/tar.gz/refs/heads/${SH_REF}
+            is_sh_strip=1
+        else
+            link=https://github.com/${is_sh_repo}/releases/latest/download/code.tar.gz
+            is_sh_strip=0
+        fi
         ;;
     jq)
         link=https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-$is_arch
@@ -450,6 +460,8 @@ main() {
     # copy sh file or unzip sh zip file.
     if [[ $local_install ]]; then
         cp -rf $PWD/* $is_sh_dir
+    elif [[ $is_sh_strip == 1 ]]; then
+        tar zxf $is_sh_ok --strip-components=1 -C $is_sh_dir
     else
         tar zxf $is_sh_ok -C $is_sh_dir
     fi

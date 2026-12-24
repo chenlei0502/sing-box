@@ -40,9 +40,16 @@ download() {
     sh)
         name="$is_core_name 脚本"
         tmpfile=$tmpdir/sh.tar.gz
-        link="https://github.com/${is_sh_repo}/releases/download/${latest_ver}/code.tar.gz"
-        download_file
-        tar zxf $tmpfile -C $is_sh_dir
+        if [ ${#wget_auth[@]} -gt 0 ]; then
+            # 私有仓库走 codeload tarball（github.com release 直链对私有库 404）
+            link="https://codeload.github.com/${is_sh_repo}/tar.gz/refs/tags/${latest_ver}"
+            download_file
+            tar zxf $tmpfile --strip-components=1 -C $is_sh_dir
+        else
+            link="https://github.com/${is_sh_repo}/releases/download/${latest_ver}/code.tar.gz"
+            download_file
+            tar zxf $tmpfile -C $is_sh_dir
+        fi
         chmod +x $is_sh_bin ${is_sh_bin/$is_core/sb}
         ;;
     caddy)
