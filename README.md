@@ -20,18 +20,32 @@ bash <(curl -Ls https://raw.githubusercontent.com/chenlei0502/sing-box/main/inst
 > 兼容 Ubuntu / Debian / CentOS / SUSE / Alpine，amd64 与 arm64。
 > 内核二进制取自官方 [SagerNet/sing-box](https://github.com/SagerNet/sing-box) release。
 
-### 私有仓库怎么拉
+### 私有仓库怎么拉（当前仓库是 private，必读）
 
-仓库设为 private 时，裸 `curl` 拿不到内容，需要带 token（已实测可用）：
+裸 `curl` 拿不到 private 仓库内容，**必须带 token**。节点机一条命令：
 
 ```bash
-export GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxx
+export GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxx      # 有 repo 读权限的 PAT
 curl -fsSL -H "Authorization: token $GITHUB_TOKEN" \
   https://raw.githubusercontent.com/chenlei0502/sing-box/main/install.sh | bash -s -- @ install
 ```
 
-脚本内部下载 release 资源（`code.tar.gz`）时会自动带上同一个 token，无需额外配置。
-如果想改脚本来源仓库：
+脚本内部下载 payload（`code.tar.gz`）时会自动带上同一个 token，无需额外配置。
+`GITHUB_TOKEN` 或 `GH_TOKEN` 任选其一。
+
+> **CDN 缓存提醒**：`raw.githubusercontent.com` 有几秒～几分钟的缓存。
+> 刚推了新版本却装到旧脚本时，在 URL 后加随机参数破缓存：
+> `.../main/install.sh?t=$(date +%s)`
+
+### 想固定到某个版本（生产推荐）
+
+```bash
+export GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxx
+curl -fsSL -H "Authorization: token $GITHUB_TOKEN" \
+  https://raw.githubusercontent.com/chenlei0502/sing-box/v1.21/install.sh | bash -s -- @ install
+```
+
+### 想改脚本来源仓库
 
 ```bash
 SH_REPO_OWNER=你的账号 SH_REPO_NAME=你的仓库 \
