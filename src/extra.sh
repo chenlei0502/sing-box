@@ -115,18 +115,22 @@ extras_export_links() {
     extras_ok "订阅文件已导出: $EXTRAS_SUB_DIR/links.txt"
 }
 
+# 模板单独存一份 (.index.html.tpl), 每次都从未渲染的模板重新生成,
+# 否则节点数量/时间在第二次渲染时就不会更新了。
 extras_render_index() {
+    local tpl=$EXTRAS_SUB_DIR/.index.html.tpl
     local f=$EXTRAS_SUB_DIR/index.html
-    [[ -f $f ]] || return 0
+    [[ -f $tpl ]] || tpl=$f
+    [[ -f $tpl ]] || return 0
     local n=0 host
     n=$(ls $is_conf_dir 2>/dev/null | grep -c '\.json$')
     host=${ip:-127.0.0.1}
-    sed -i \
-        -e "s#{{HOST}}#$host#g" \
+    sed -e "s#{{HOST}}#$host#g" \
         -e "s#{{PORT}}#$EXTRAS_SUB_PORT#g" \
         -e "s#{{NODES}}#$n#g" \
         -e "s#{{TIME}}#$(date '+%Y-%m-%d %H:%M')#g" \
-        $f
+        "$tpl" >$f.tmp 2>/dev/null && mv -f $f.tmp $f
+    rm -f $f.tmp
 }
 
 extras_install_sub() {
@@ -138,10 +142,23 @@ extras_install_sub() {
     extras_need_pkg python3 || return 1
     mkdir -p $EXTRAS_SUB_DIR
     cp -f $src/server.py $EXTRAS_SUB_DIR/server.py
-    [[ -f $src/index.html ]] && cp -f $src/index.html $EXTRAS_SUB_DIR/index.html
+    if [[ -f $src/index.html ]]; then
+        cp -f $src/index.html $EXTRAS_SUB_DIR/.index.html.tpl
+        cp -f $src/index.html $EXTRAS_SUB_DIR/index.html
+    fi
     chmod +x $EXTRAS_SUB_DIR/server.py
     extras_export_links
     extras_render_index
+
+    # 放行订阅端口
+    if [[ $(type -P firewall-cmd) ]] && firewall-cmd --state >/dev/null 2>&1; then
+        firewall-cmd --permanent --add-port=$EXTRAS_SUB_PORT/tcp >/dev/null 2>&1
+        firewall-cmd --reload >/dev/null 2>&1
+        extras_ok "防火墙已放行 $EXTRAS_SUB_PORT/tcp (firewalld)"
+    elif [[ $(type -P ufw) ]] && ufw status 2>/dev/null | grep -q "Status: active"; then
+        ufw allow $EXTRAS_SUB_PORT/tcp >/dev/null 2>&1
+        extras_ok "防火墙已放行 $EXTRAS_SUB_PORT/tcp (ufw)"
+    fi
 
     if [[ $is_systemd ]]; then
         cp -f $is_sh_dir/extras/units/singbox-sub.service /etc/systemd/system/
@@ -178,6 +195,8 @@ extras_seed_nodes() {
     }
     extras_ok "已预置 $(ls $is_conf_dir | grep -c '^sb-.*\.json$') 个节点"
     extras_export_links
+    # 节点补齐后重新渲染订阅页, 让页面上的节点数量正确
+    extras_render_index
 }
 
 # ---------------------------------------------------------------- 卸载备份
