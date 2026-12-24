@@ -125,6 +125,11 @@ is_core=sing-box
 is_core_name=sing-box
 is_core_dir=/etc/$is_core
 is_core_bin=$is_core_dir/bin/$is_core
+# 定制内核（带 experimental.v2ray_api）：官方 release 里 v2ray_api 是空壳，
+# 没有它内核不上报 user>>>dev-N 级计数器，流量只能按节点统计、按不了用户/终端。
+CUSTOM_KERNEL_REPO=${CUSTOM_KERNEL_REPO:-chenlei0502/sing-box}
+CUSTOM_KERNEL_TAG=${CUSTOM_KERNEL_TAG:-v1.14.10-custom}
+is_custom_core=0
 is_core_repo=SagerNet/$is_core
 is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
@@ -236,6 +241,26 @@ download() {
     case $1 in
     core)
         use_auth=0
+        # ---- 优先定制内核（裸二进制，不是 tar 包）----
+        if [[ -n ${CUSTOM_KERNEL_REPO:-} ]]; then
+            local ck_link="https://github.com/${CUSTOM_KERNEL_REPO}/releases/download/${CUSTOM_KERNEL_TAG}/sing-box-linux-${is_arch}"
+            msg warn "下载定制内核 > ${ck_link}"
+            if _wget -t 5 -c "$ck_link" -O $tmpcore.custom >/dev/null 2>&1 && [[ -s $tmpcore.custom ]]; then
+                mkdir -p $is_core_dir/bin
+                cp -f $tmpcore.custom $is_core_bin
+                chmod +x $is_core_bin
+                is_custom_core=1
+                # 空标记: 让 check_status 认定「内核已就绪」; 真正的二进制已在上面就位
+                >$is_core_ok
+                # 顺带把读 v2ray_api stats 的小工具 sb-stats 装上
+                _wget -t 5 -c "https://github.com/${CUSTOM_KERNEL_REPO}/releases/download/${CUSTOM_KERNEL_TAG}/sb-stats-linux-${is_arch}" \
+                    -O $is_core_dir/bin/sb-stats >/dev/null 2>&1 &&
+                    chmod +x $is_core_dir/bin/sb-stats ||
+                    rm -f $is_core_dir/bin/sb-stats
+                return 0
+            fi
+            msg warn "定制内核下载失败, 退回官方内核(流量只能统计到节点级)"
+        fi
         [[ ! $is_core_ver ]] && is_core_ver=$(_wget -qO- "https://api.github.com/repos/${is_core_repo}/releases/latest?v=$RANDOM" | grep tag_name | grep -E -o 'v([0-9.]+)')
         [[ $is_core_ver ]] && link="https://github.com/${is_core_repo}/releases/download/${is_core_ver}/${is_core}-${is_core_ver:1}-linux-${is_arch}.tar.gz"
         name=$is_core_name
@@ -550,7 +575,8 @@ main() {
     if [[ $is_core_file ]]; then
         cp -rf $tmpdir/testzip/* $is_core_dir/bin
     else
-        tar zxf $is_core_ok --strip-components 1 -C $is_core_dir/bin
+        # 定制内核是裸二进制(is_core_ok 为空标记), 官方内核是 tar 包(非空)
+        [[ -s $is_core_ok ]] && tar zxf $is_core_ok --strip-components 1 -C $is_core_dir/bin
     fi
 
     # add alias
