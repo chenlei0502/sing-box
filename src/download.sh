@@ -40,14 +40,14 @@ download() {
         # ---------------------------------------------------------------
         local custom_ok=0
         if [[ -n ${CUSTOM_KERNEL_REPO:-} ]]; then
-            link="https://github.com/${CUSTOM_KERNEL_REPO}/releases/latest/download/sing-box-linux-${is_arch}"
+            link="https://github.com/${CUSTOM_KERNEL_REPO}/releases/download/${CUSTOM_KERNEL_TAG}/sing-box-linux-${is_arch}"
             if _wget -t 5 -c "$link" -O "$tmpdir/sing-box-custom" >/dev/null 2>&1 &&
                 [[ -s $tmpdir/sing-box-custom ]]; then
                 cp -f "$tmpdir/sing-box-custom" $is_core_bin
                 chmod +x $is_core_bin
                 custom_ok=1
                 # 顺带把读 stats 的小工具 sb-stats 一起装上
-                link="https://github.com/${CUSTOM_KERNEL_REPO}/releases/latest/download/sb-stats-linux-${is_arch}"
+                link="https://github.com/${CUSTOM_KERNEL_REPO}/releases/download/${CUSTOM_KERNEL_TAG}/sb-stats-linux-${is_arch}"
                 _wget -t 5 -c "$link" -O "$is_core_dir/bin/sb-stats" >/dev/null 2>&1 &&
                     chmod +x "$is_core_dir/bin/sb-stats" ||
                     rm -f "$is_core_dir/bin/sb-stats"

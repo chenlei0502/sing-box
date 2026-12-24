@@ -161,7 +161,9 @@ is_core_bin=$is_core_dir/bin/$is_core
 is_core_repo=SagerNet/$is_core
 # 定制内核仓库：带 experimental.v2ray_api, 才能按用户/终端统计流量。
 # 内核源码 + 补丁 + 构建脚本见本仓库 kernel/ 目录。
-CUSTOM_KERNEL_REPO=${CUSTOM_KERNEL_REPO:-chenlei0502/sing-box-kernel}
+# 定制内核（带 experimental.v2ray_api）发布在本仓库的固定 tag release 上
+CUSTOM_KERNEL_REPO=${CUSTOM_KERNEL_REPO:-chenlei0502/sing-box}
+CUSTOM_KERNEL_TAG=${CUSTOM_KERNEL_TAG:-v1.14.10-custom}
 is_sb_stats_bin=$is_core_dir/bin/sb-stats
 is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
