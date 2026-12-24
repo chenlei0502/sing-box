@@ -140,6 +140,8 @@ extras_ensure_v2ray_api() {
     local cfg=/etc/sing-box/config.json
     [[ -f $cfg ]] || return 1
     local patched
+    local bak="$cfg.extras.bak"
+    [[ -f $cfg ]] && cp -f $cfg "$bak"
     patched=$(python3 - "$cfg" <<'PYEOF' 2>/dev/null
 import json, sys
 path = sys.argv[1]
@@ -159,15 +161,44 @@ if (v2.get("stats") or {}).get("enabled") is not True:
     changed = True
 # DNS 只解析 IPv4: 这类 VPS 往往没有可用 IPv6 出口, 解析到 AAAA 后
 # dial 会卡 5 秒超时, 表现为「节点很慢 / 首次打开网页转圈」。
+#
+# sing-box 1.12 起 DNS server 必须用「新格式」(type/server),
+# 旧格式(address)在 1.14 已被移除 —— 写旧格式内核会直接启动失败。
+def _migrate_dns_server(s):
+    """旧格式 DNS server -> 新格式(type/server)。"""
+    if not isinstance(s, dict):
+        return None
+    if s.get("type"):
+        out = dict(s)
+        out.setdefault("tag", "dns")
+        return out
+    addr = str(s.get("address") or "").strip()
+    tag = s.get("tag") or "dns"
+    if not addr or addr in ("local", "localhost"):
+        return {"type": "local", "tag": tag}
+    for prefix, typ in (("https://", "https"), ("tls://", "tls"),
+                        ("quic://", "quic"), ("h3://", "h3")):
+        if addr.startswith(prefix):
+            return {"type": typ, "server": addr, "tag": tag}
+    return {"type": "udp", "server": addr, "tag": tag}
+
+
 dns = d.get("dns")
 if not isinstance(dns, dict):
     dns = {}
 if dns.get("strategy") != "ipv4_only":
     dns["strategy"] = "ipv4_only"
-    if not dns.get("servers"):
-        dns["servers"] = [{"tag": "local", "address": "local"}]
-    d["dns"] = dns
     changed = True
+servers = dns.get("servers")
+if not isinstance(servers, list) or not servers:
+    new_servers = [{"type": "local", "tag": "local"}]
+else:
+    new_servers = [m for m in (_migrate_dns_server(s) for s in servers) if m]
+if new_servers != servers:
+    dns["servers"] = new_servers
+    changed = True
+if dns:
+    d["dns"] = dns
 if not changed:
     print("skip")
     sys.exit(0)
@@ -176,6 +207,14 @@ print("patched")
 PYEOF
 )
     if [[ $patched == patched ]]; then
+        # 写完先校验: 校验不过就回滚。
+        # 内核起不来比少个统计功能致命得多。
+        if ! $is_core_bin check -c "$cfg" >/dev/null 2>&1; then
+            [[ -f $bak ]] && mv -f "$bak" "$cfg"
+            extras_warn "补配置后校验失败, 已回滚(内核保持原样)"
+            return 1
+        fi
+        rm -f "$bak"
         if [[ $is_systemd ]]; then
             systemctl restart sing-box >/dev/null 2>&1
         fi

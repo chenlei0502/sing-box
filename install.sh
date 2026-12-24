@@ -174,6 +174,21 @@ _wget() {
     wget --no-check-certificate "$@"
 }
 
+# 安装 sb-stats —— 采集器靠它读内核 v2ray_api 的终端级计数器
+ensure_sb_stats() {
+    [[ -n ${CUSTOM_KERNEL_REPO:-} ]] || return 0
+    [[ -x $is_core_dir/bin/sb-stats ]] && return 0
+    mkdir -p $is_core_dir/bin
+    local url="https://github.com/${CUSTOM_KERNEL_REPO}/releases/download/${CUSTOM_KERNEL_TAG}/sb-stats-linux-${is_arch}"
+    if _wget -t 5 -c "$url" -O $is_core_dir/bin/sb-stats >/dev/null 2>&1 && [[ -s $is_core_dir/bin/sb-stats ]]; then
+        chmod +x $is_core_dir/bin/sb-stats
+        msg ok "sb-stats 已安装(终端级精确流量统计)"
+    else
+        rm -f $is_core_dir/bin/sb-stats
+        msg warn "sb-stats 下载失败, 流量统计会退化到节点级"
+    fi
+}
+
 # print a mesage
 msg() {
     case $1 in
@@ -597,6 +612,10 @@ main() {
         [[ -s $is_core_ok ]] && tar zxf $is_core_ok --strip-components 1 -C $is_core_dir/bin
     fi
 
+    # sb-stats 必须在这里同步装好: 放在后台下载会被脚本退出时的 SIGHUP 打断,
+    # 表现为「终端级统计悄悄退化成节点级」
+    ensure_sb_stats
+
     # add alias
     echo "alias sb=$is_sh_bin" >>/root/.bashrc
     echo "alias $is_core=$is_sh_bin" >>/root/.bashrc
@@ -627,7 +646,14 @@ main() {
 
     load core.sh
     # create a config
-    add hy2
+    # 已经有主配置(平台在管 / 用户自己加过节点)就原样保留:
+    # 脚本重新生成的配置会冲掉 experimental.v2ray_api.stats 和已有 inbound,
+    # 内核起不来 = 全部节点断线。
+    if [[ -f $is_config_json ]]; then
+        msg warn "检测到已有主配置, 保留原配置(不覆盖面板管理的 experimental/stats)"
+    else
+        add hy2
+    fi
     # wait for background tasks (e.g., OpenRC service start)
     wait
 
