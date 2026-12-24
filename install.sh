@@ -14,10 +14,6 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
 elif [[ -n "${GH_TOKEN:-}" ]]; then
     wget_auth=(--header="Authorization: token ${GH_TOKEN}")
 fi
-# 私有仓库的 payload 走 codeload tarball（顶层多一层 <repo>-<branch>/），解包时要剥一层。
-# 注意：download sh & 跑在后台子进程里，子 shell 设的变量传不回主 shell，必须在这里决定。
-is_sh_strip=0
-[[ ${#wget_auth[@]} -gt 0 ]] && is_sh_strip=1
 # 脚本分支（拉 payload 用）
 SH_REF="${SH_REF:-main}"
 # 扩展开关
@@ -215,7 +211,6 @@ download() {
             # 私有仓库: github.com 的 release 直链对私有库一律 404,
             # 改走 codeload 的 tarball（带 token 可读私有库）
             link=https://codeload.github.com/${is_sh_repo}/tar.gz/refs/heads/${SH_REF}
-            # 解包是否剥一层由主 shell 的 is_sh_strip 决定（见文件头部）
         else
             link=https://github.com/${is_sh_repo}/releases/latest/download/code.tar.gz
         fi
@@ -237,6 +232,35 @@ download() {
             mv -f $tmpfile $is_ok
         fi
     }
+}
+
+# 解包 payload 到目标目录，自动处理"多一层顶层目录"的 tarball
+#   - codeload 的 tarball: 顶层是 <repo>-<branch>/
+#   - release 的 code.tar.gz: 顶层就是本体 (install.sh / src / extras ...)
+# 不依赖外部标志位，避免在不同 shell 里判断失误
+extract_payload() {
+    local src=$1 dst=$2 t only dirs files
+    [[ -f $src ]] || return 1
+    t=$(mktemp -d) || return 1
+    if ! tar zxf "$src" -C "$t"; then
+        rm -rf "$t"
+        return 1
+    fi
+    dirs=$(find "$t" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    files=$(find "$t" -mindepth 1 -maxdepth 1 -type f | wc -l)
+    if [[ $dirs -eq 1 && $files -eq 0 ]]; then
+        only=$(find "$t" -mindepth 1 -maxdepth 1 -type d | head -1)
+        # 确认这一层确实是仓库根（含 install.sh 或 src/）
+        if [[ -f "$only/install.sh" || -d "$only/src" ]]; then
+            cp -a "$only"/. "$dst"/ 2>/dev/null
+        else
+            cp -a "$t"/. "$dst"/ 2>/dev/null
+        fi
+    else
+        cp -a "$t"/. "$dst"/ 2>/dev/null
+    fi
+    rm -rf "$t"
+    return 0
 }
 
 # get server ip
@@ -471,10 +495,8 @@ main() {
     # copy sh file or unzip sh zip file.
     if [[ $local_install ]]; then
         cp -rf $PWD/* $is_sh_dir
-    elif [[ $is_sh_strip == 1 ]]; then
-        tar zxf $is_sh_ok --strip-components=1 -C $is_sh_dir
     else
-        tar zxf $is_sh_ok -C $is_sh_dir
+        extract_payload $is_sh_ok $is_sh_dir
     fi
 
     # create core bin dir

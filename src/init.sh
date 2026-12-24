@@ -47,6 +47,35 @@ warn() {
     echo -e "\n$is_warn $@\n"
 }
 
+# 解包 payload 到目标目录，自动处理"多一层顶层目录"的 tarball
+#   - codeload 的 tarball: 顶层是 <repo>-<branch>/
+#   - release 的 code.tar.gz: 顶层就是本体 (install.sh / src / extras ...)
+# 不依赖外部标志位，避免在不同 shell 里判断失误
+extract_payload() {
+    local src=$1 dst=$2 t only dirs files
+    [[ -f $src ]] || return 1
+    t=$(mktemp -d) || return 1
+    if ! tar zxf "$src" -C "$t"; then
+        rm -rf "$t"
+        return 1
+    fi
+    dirs=$(find "$t" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    files=$(find "$t" -mindepth 1 -maxdepth 1 -type f | wc -l)
+    if [[ $dirs -eq 1 && $files -eq 0 ]]; then
+        only=$(find "$t" -mindepth 1 -maxdepth 1 -type d | head -1)
+        # 确认这一层确实是仓库根（含 install.sh 或 src/）
+        if [[ -f "$only/install.sh" || -d "$only/src" ]]; then
+            cp -a "$only"/. "$dst"/ 2>/dev/null
+        else
+            cp -a "$t"/. "$dst"/ 2>/dev/null
+        fi
+    else
+        cp -a "$t"/. "$dst"/ 2>/dev/null
+    fi
+    rm -rf "$t"
+    return 0
+}
+
 # load bash script.
 load() {
     . $is_sh_dir/src/$1

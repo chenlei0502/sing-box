@@ -44,12 +44,11 @@ download() {
             # 私有仓库走 codeload tarball（github.com release 直链对私有库 404）
             link="https://codeload.github.com/${is_sh_repo}/tar.gz/refs/tags/${latest_ver}"
             download_file_auth
-            tar zxf $tmpfile --strip-components=1 -C $is_sh_dir
         else
             link="https://github.com/${is_sh_repo}/releases/download/${latest_ver}/code.tar.gz"
             download_file
-            tar zxf $tmpfile -C $is_sh_dir
         fi
+        extract_payload $tmpfile $is_sh_dir
         chmod +x $is_sh_bin ${is_sh_bin/$is_core/sb}
         ;;
     caddy)
