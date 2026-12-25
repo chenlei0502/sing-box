@@ -14,6 +14,10 @@ mkdir -p "$PKG"
 
 cp -a LICENSE README.md install.sh sing-box.sh src extras docs tools kernel "$PKG/"
 
+# 清掉本地编译缓存, 别把 .pyc 打进发布包
+find "$PKG" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+find "$PKG" -name "*.pyc" -delete 2>/dev/null || true
+
 # 语法自检
 for f in install.sh sing-box.sh src/*.sh; do
     bash -n "$f" || {
