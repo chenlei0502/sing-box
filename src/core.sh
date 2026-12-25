@@ -264,7 +264,18 @@ ask() {
     [[ $is_tmp_list ]] && show_list "${is_tmp_list[@]}"
     while :; do
         echo -ne $is_opt_input_msg
-        read REPLY
+        # read 失败 = stdin 已结束 (EOF)。非交互调用 (如 `sing-box uninstall | tail -15`
+        # 这类管道执行) 会一直拿到空 REPLY, 上游的 y/n 校验分支就会无限
+        # "请输入 (y)" 空转, 表现为 sing-box uninstall 进程 CPU 100% 且永不退出。
+        if ! read REPLY; then
+            [[ $is_emtpy_exit ]] && exit
+            if [[ $is_default_arg ]]; then
+                export $is_ask_set=$is_default_arg
+                msg "使用: ${!is_ask_set}"
+                break
+            fi
+            return 1
+        fi
         [[ ! $REPLY && $is_emtpy_exit ]] && exit
         [[ ! $REPLY && $is_default_arg ]] && export $is_ask_set=$is_default_arg && break
         [[ "$REPLY" == "${is_str}2${is_get}3${is_opt}3" && $is_ask_set == 'is_main_pick' ]] && {
@@ -686,8 +697,18 @@ uninstall() {
     if [[ $is_caddy ]]; then
         is_tmp_list=("卸载 $is_core_name" "卸载 ${is_core_name} & Caddy")
         ask list is_do_uninstall
+        # 没真正拿到选择 (EOF/输入无效) 就不动, 避免非交互调用直接卸载。
+        [[ $REPLY == '1' || $REPLY == '2' ]] || {
+            _red "\n已取消卸载.\n"
+            return
+        }
     else
         ask string y "是否卸载 ${is_core_name}? [y]:"
+        # 必须真的拿到 y 才继续, 否则非交互 (EOF) 调用会直接把内核卸掉。
+        [[ ${REPLY,,} == 'y' ]] || {
+            _red "\n已取消卸载.\n"
+            return
+        }
     fi
     manage stop &>/dev/null
     manage disable &>/dev/null
