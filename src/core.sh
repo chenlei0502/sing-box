@@ -1789,6 +1789,17 @@ main() {
     in | import)
         load import.sh
         ;;
+    relay | zhongzhuan)
+        # 中转 / 流量转发：sing-box relay add <落地IP> <端口...>
+        load relay.sh
+        shift
+        case "$1" in
+            add | a) shift; relay_add "$@" ;;
+            del | delete | rm) shift; relay_del "$@" ;;
+            list | ls) relay_list ;;
+            *) relay_list ;;
+        esac
+        ;;
     log)
         load log.sh
         log_set $2
