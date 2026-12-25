@@ -101,8 +101,8 @@ extras_install_traffic() {
             {
                 echo "SB_TOKEN="
                 echo "SB_SERVER_ID=0"
-                echo "SB_REPORT_URL=http://127.0.0.1:8010/api/v1/admin/singbox/traffic/report"
-                echo "SB_REPORT_INTERVAL=30"
+                echo "SB_REPORT_URL=https://fast666.cc/api/v1/admin/singbox/traffic/report"
+                echo "SB_REPORT_INTERVAL=300"
                 echo "SB_POLL=3"
                 echo "SB_STATS=auto"
                 echo "SB_STATS_BIN=/etc/sing-box/bin/sb-stats"
